@@ -1,16 +1,18 @@
-use std::{io, ops::{Deref, DerefMut}, os::fd::AsRawFd, path::Path};
+use std::{io, ops::{Deref, DerefMut}, os::fd::AsRawFd, path::Path, rc::Rc};
 
 use evdev::Device;
 use mio::{Token, event::Source, unix::SourceFd};
 use rustix::fs::{Mode, OFlags, open};
 
-/// Wrapper for evdev::Device supporting mio::event::Source
-pub struct EventDevice {
-    event_device: evdev::Device
+use crate::{action::Action, rule::Rule};
+
+pub struct TrackedDevice {
+    event_device: evdev::Device,
+    rules: Vec<(Rc<dyn Rule>, Rc<dyn Action>)>
 }
 
-impl EventDevice {
-    pub fn try_new(path: &Path) -> io::Result<Self> {
+impl TrackedDevice {
+    pub fn try_new<'a>(path: &Path, rules: impl Iterator<Item = &'a(Rc<dyn Rule>, Rc<dyn Action>)>) -> io::Result<Self> {
         let event_device_fd = open(
             path,
             OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::RDONLY,
@@ -19,11 +21,25 @@ impl EventDevice {
         
         let event_device = Device::from_fd(event_device_fd)?;
 
-        Ok(EventDevice { event_device })
+        let rules = rules
+            .filter(|(rule, _action)| rule.applies_to_device(&event_device))
+            .map(|(rule, action)| (rule.clone(), action.clone()))
+            .collect();
+
+        Ok(Self { event_device, rules })
+    }
+
+    pub fn has_no_rules(&self) -> bool {
+        self.rules.is_empty()
+    }
+    
+    pub fn check_rules(&self) -> impl Iterator<Item = &(Rc<dyn Rule>, Rc<dyn Action>)> {
+        self.rules.iter()
+            .filter(|(rule, _action)| rule.check_device_state(self.cached_state()))
     }
 }
 
-impl Deref for EventDevice {
+impl Deref for TrackedDevice {
     type Target = evdev::Device;
 
     fn deref(&self) -> &Self::Target {
@@ -31,13 +47,13 @@ impl Deref for EventDevice {
     }
 }
 
-impl DerefMut for EventDevice {
+impl DerefMut for TrackedDevice {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.event_device
     }
 }
 
-impl Source for EventDevice {
+impl Source for TrackedDevice {
     fn register(
         &mut self,
         registry: &mio::Registry,

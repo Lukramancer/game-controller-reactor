@@ -1,4 +1,4 @@
-mod event_device;
+mod tracked_device;
 mod devices_tracking;
 mod rule;
 mod action;
@@ -9,7 +9,12 @@ use mio::{Events, Interest, Poll, Token};
 use rustix::{fs::{major, minor}, io::Errno};
 use udev::{Event as UDevEvent, EventType as UDevEventType, MonitorBuilder};
 
-use crate::{action::Action, devices_tracking::UDevMonitorSocket, event_device::EventDevice, rule::Rule};
+use crate::{
+    action::Action,
+    devices_tracking::UDevMonitorSocket,
+    tracked_device::TrackedDevice,
+    rule::Rule
+};
 
 const EVENTS_CAPACITY: usize = 128;
 
@@ -114,12 +119,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         .register(&mut udev_socket, udev_token, Interest::READABLE)?;
 
     
-    let mut tracked_devices: HashMap<Token, EventDevice> = HashMap::default();
+    let mut tracked_devices: HashMap<Token, TrackedDevice> = HashMap::default();
     let mut devices_tokens: HashMap<PathBuf, Token> = HashMap::default();
     
     for (device_path, _device) in enumerate_devices() {
-        let mut device = EventDevice::try_new(device_path.as_ref())?;
+        let mut device = TrackedDevice::try_new(device_path.as_ref(), rules.iter())?;
 
+        if device.has_no_rules() { continue; }
+        
         println!("[evdev] added new device at {:?}", device_path);
         
         let token = token_factory.get_new_token();
@@ -144,18 +151,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                         UDevEventType::Add => {
                             let Some(event_device_dev_path) = udev_event.devnode() else { continue };
 
-                            let mut device = match EventDevice::try_new(event_device_dev_path) {
+                            let mut device = match TrackedDevice::try_new(event_device_dev_path, rules.iter()) {
                                 Ok(device) => device,
                                 Err(error) if error.kind() == ErrorKind::PermissionDenied => continue, // skip inaccessable devices
                                 Err(error) => return Err(Box::from(error)),
                             };
                                                 
+                            if device.has_no_rules() { continue; }
+                            
                             let token = token_factory.get_new_token();
 
                             poll
                                 .registry()
                                 .register(&mut device, token, Interest::READABLE)?;
-
+                            
                             tracked_devices.insert(token, device);
                             devices_tokens.insert(event_device_dev_path.to_path_buf(), token);
 
@@ -188,9 +197,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
                 if !has_button_press { continue; }
 
-                rules.iter()
-                    .filter(|(rule, _action)| rule.applies_to_device(tracked_device))
-                    .filter(|(rule, _action)| rule.check_device_state(tracked_device.cached_state()))
+                tracked_device.check_rules()
                     .for_each(|(_rule, action)| action.perform(tracked_device));
             }
         }
