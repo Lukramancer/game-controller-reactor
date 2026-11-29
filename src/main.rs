@@ -181,7 +181,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             else if let Some(tracked_device) = tracked_devices.get_mut(&event_token) {
                 let has_button_press = match tracked_device.consume_events() {
                     Ok(has_button_press) => has_button_press,
-                    Err(error) if Errno::from_io_error(&error) == Some(Errno::NODEV) => { continue }, // Let udev process the disconnection
+                    Err(error) if Errno::from_io_error(&error) == Some(Errno::NODEV) => continue, // Let udev process the disconnection
                     Err(error) if error.kind() == ErrorKind::WouldBlock => continue,
                     Err(error) => return Err(Box::from(error))
                 };

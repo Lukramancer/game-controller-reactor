@@ -12,7 +12,10 @@ pub struct TrackedDevice {
 }
 
 impl TrackedDevice {
-    pub fn try_new<'a>(path: &Path, rules: impl Iterator<Item = &'a(Rc<dyn Rule>, Rc<dyn Action>)>) -> io::Result<Self> {
+    pub fn try_new<'a>(
+        path: &Path,
+        rules: impl Iterator<Item = &'a(Rc<dyn Rule>, Rc<dyn Action>)>
+    ) -> io::Result<Self> {
         let event_device_fd = open(
             path,
             OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::RDONLY,
