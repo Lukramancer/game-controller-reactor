@@ -1,6 +1,6 @@
 use std::{io, ops::{Deref, DerefMut}, os::fd::AsRawFd, path::Path, rc::Rc};
 
-use evdev::Device;
+use evdev::{Device, EventType, InputEvent};
 use mio::{Token, event::Source, unix::SourceFd};
 use rustix::fs::{Mode, OFlags, open};
 
@@ -31,6 +31,17 @@ impl TrackedDevice {
 
     pub fn has_no_rules(&self) -> bool {
         self.rules.is_empty()
+    }
+
+    fn is_key_press_event(evdev_event: &InputEvent) -> bool {
+        evdev_event.event_type() == EventType::KEY && evdev_event.value() == 1
+    }
+
+    /// Consume all events to update cached state and check if any key event happened
+    pub fn consume_events(&mut self) -> io::Result<bool> {
+        Ok(self.event_device.fetch_events()?
+            .into_iter()
+            .fold(false, |acc, device_event| acc | Self::is_key_press_event(&device_event)))
     }
     
     pub fn check_rules(&self) -> impl Iterator<Item = &(Rc<dyn Rule>, Rc<dyn Action>)> {

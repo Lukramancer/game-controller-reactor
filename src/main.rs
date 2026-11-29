@@ -4,7 +4,7 @@ mod rule;
 mod action;
 
 use std::{collections::{HashMap, LinkedList}, error::Error, io::ErrorKind, path::PathBuf, rc::Rc};
-use evdev::{EventType, InputEvent, KeyCode, enumerate as enumerate_devices};
+use evdev::{KeyCode, enumerate as enumerate_devices};
 use mio::{Events, Interest, Poll, Token};
 use rustix::{fs::{major, minor}, io::Errno};
 use udev::{Event as UDevEvent, EventType as UDevEventType, MonitorBuilder};
@@ -28,10 +28,6 @@ fn is_evdev_event(udev_event: &UDevEvent) -> bool {
         .devnum()
         .map(is_event_devnum)
         .unwrap_or(false)
-}
-
-fn is_key_press_event(evdev_event: &InputEvent) -> bool {
-    evdev_event.event_type() == EventType::KEY && evdev_event.value() == 1
 }
 
 
@@ -183,13 +179,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             else if let Some(tracked_device) = tracked_devices.get_mut(&event_token) {
-                let has_button_press = match tracked_device.fetch_events() {
-                    Ok(device_events) => {
-                        // Consume all events to update cached state and check if any key event happened
-                        device_events
-                            .into_iter()
-                            .fold(false, |acc, device_event| acc | is_key_press_event(&device_event))
-                    },
+                let has_button_press = match tracked_device.consume_events() {
+                    Ok(has_button_press) => has_button_press,
                     Err(error) if Errno::from_io_error(&error) == Some(Errno::NODEV) => { continue }, // Let udev process the disconnection
                     Err(error) if error.kind() == ErrorKind::WouldBlock => continue,
                     Err(error) => return Err(Box::from(error))
