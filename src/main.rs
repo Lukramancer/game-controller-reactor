@@ -119,6 +119,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut devices_tokens: HashMap<PathBuf, Token> = HashMap::default();
     
     for (device_path, _device) in enumerate_devices() {
+        // The reason not to use the provided device is that
+        // its file may be opened in a blocking way
         let mut device = TrackedDevice::try_new(device_path.as_ref(), rules.iter())?;
 
         if device.has_no_rules() { continue; }
